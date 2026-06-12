@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>臺北市 YouBike 2.0 歷史大數據沙盤推演 (1300+ 站點全開版)</title>
+    <!-- Leaflet.js CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Tailwind CSS CDN -->
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif; background-color: #f8fafc; }
+        #map { height: calc(100vh - 80px); border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+        .sidebar-height { height: calc(100vh - 80px); }
+        input[type="range"]::-webkit-slider-thumb { background: #f59e0b; cursor: pointer; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* 載入動畫覆蓋層 */
+        #loading-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.9); z-index: 9999;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            border-radius: 16px; backdrop-filter: blur(5px);
+        }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1); border-left-color: #3b82f6;
+            border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="overflow-hidden">
+
+    <!-- 頂部導航列 -->
+    <header class="bg-gray-900 text-white h-16 flex items-center justify-between px-6 shadow-lg">
+        <div class="flex items-center space-x-3">
+            <div class="bg-blue-600 text-white p-2 rounded-xl font-bold">
+                <i class="fa-solid fa-earth-asia text-xl"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-wider text-blue-400">臺北市 YouBike 2.0 終極沙盤推演系統 (1,300+ 站點)</h1>
+                <p class="text-xs text-gray-400">利用真實站點清單，套用歷史大數據特徵進行跨時空模擬推演</p>
+            </div>
+        </div>
+        <div class="text-sm bg-gray-800 px-4 py-2 rounded-full border border-gray-700 text-gray-300 font-medium flex items-center">
+            <i class="fa-solid fa-microchip text-blue-400 mr-2"></i> 狀態：<span id="system-status" class="text-yellow-400 ml-1">初始化中...</span>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="flex p-4 space-x-4">
+        
+        <!-- 左側控制與統計面板 -->
+        <section class="w-2/5 max-w-lg flex flex-col space-y-4 sidebar-height overflow-y-auto pr-1 no-scrollbar relative">
+            
+            <!-- 核心時間與天氣控制器 -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+                <h3 class="text-sm font-bold text-gray-800 flex items-center border-b border-gray-100 pb-2.5">
+                    <i class="fa-solid fa-clock text-blue-500 mr-2"></i> 1. 歷史情境維度 (動態推演)
+                </h3>
+                
+                <div>
+                    <label class="text-xs font-bold text-gray-400 block mb-2">日期型態</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="setDayType(0)" id="btn-weekday" class="py-2 rounded-xl text-xs font-bold transition border border-blue-500 bg-blue-50 text-blue-700">
+                            <i class="fa-solid fa-calendar-days mr-1"></i> 平日 (通勤潮汐)
+                        </button>
+                        <button onclick="setDayType(1)" id="btn-weekend" class="py-2 rounded-xl text-xs font-bold transition border border-gray-200 text-gray-600 hover:bg-gray-50">
+                            <i class="fa-solid fa-umbrella-beach mr-1"></i> 假日 (休閒型態)
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="text-xs font-bold text-gray-400">模擬時段 (小時)</label>
+                        <span id="hour-display" class="text-sm font-black text-blue-600 bg-blue-100 px-2.5 py-0.5 rounded-md">08:00</span>
+                    </div>
+                    <input type="range" id="hour-slider" min="0" max="23" value="8" oninput="updateHour(this.value)" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                    <div class="flex justify-between text-[10px] text-gray-400 px-1 mt-1 font-medium">
+                        <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-gray-400 block mb-1.5">天候降雨模擬</label>
+                    <select id="weather-select" onchange="updateWeather(this.value)" class="w-full text-xs border border-gray-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-400 bg-white font-medium text-gray-700">
+                        <option value="無雨">☀️ 常態情境 (無雨 / 系統留車率正常)</option>
+                        <option value="微雨">🌦️ 降雨情境一 (微雨 / 轉乘意願略降)</option>
+                        <option value="大雨">⛈️ 降雨情境二 (大雨 / 大量還車避雨，系統滿載)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 空間特徵交叉過濾器 -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-3">
+                <h3 class="text-sm font-bold text-gray-800 flex items-center border-b border-gray-100 pb-2.5">
+                    <i class="fa-solid fa-filter text-indigo-500 mr-2"></i> 2. 空間與熱區過濾器
+                </h3>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-[11px] font-bold text-gray-400 block mb-1">地圖著色特徵</label>
+                        <select id="color-mode" onchange="updateColorMode(this.value)" class="w-full text-xs border border-gray-200 rounded-xl px-2.5 py-2 bg-white font-medium">
+                            <option value="area">🏢 區域機能 (商業/住宅/觀光)</option>
+                            <option value="slope">⛰️ 地形坡度 (平坦/微坡/陡坡)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-[11px] font-bold text-gray-400 block mb-1">區域機能過濾</label>
+                        <select id="filter-area" onchange="filterData()" class="w-full text-xs border border-gray-200 rounded-xl px-2.5 py-2 bg-white font-medium">
+                            <option value="all">全部機能 (1,300+ 站)</option>
+                            <option value="商業通勤區">🔴 僅看商業通勤區</option>
+                            <option value="一般住宅區">🟢 僅看一般住宅區</option>
+                            <option value="觀光休閒區">🟠 僅看觀光休閒區</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="pt-1 flex space-x-2">
+                    <select id="filter-slope" onchange="filterData()" class="text-xs border border-gray-200 rounded-xl px-2.5 py-2 bg-white font-medium flex-1">
+                        <option value="all">全部地形坡度</option>
+                        <option value="平坦盆地">🟢 平坦盆地</option>
+                        <option value="微坡/起伏">🔵 微坡/起伏</option>
+                        <option value="丘陵/陡坡">🟣 丘陵/陡坡</option>
+                    </select>
+                    <label class="flex items-center space-x-1.5 cursor-pointer bg-red-50 px-3 py-2 rounded-xl border border-red-100 text-red-700 whitespace-nowrap">
+                        <input type="checkbox" id="filter-warning" onchange="filterData()" class="rounded text-red-500 h-3.5 w-3.5 focus:ring-red-400">
+                        <span class="text-xs font-bold">鎖定「無車可借」痛點</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- KPI 即時動態看版 -->
+            <div class="grid grid-cols-3 gap-3">
+                <div class="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 text-center">
+                    <span class="text-[10px] font-bold text-gray-400 block mb-1"><i class="fa-solid fa-map-location-dot text-blue-500 mr-1"></i>推演總站數</span>
+                    <span id="kpi-total-stations" class="text-lg font-black text-gray-800">-</span>
+                </div>
+                <div class="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 text-center">
+                    <span class="text-[10px] font-bold text-gray-400 block mb-1"><i class="fa-solid fa-triangle-exclamation text-red-500 mr-1"></i>缺車痛點站</span>
+                    <span id="kpi-warning-stations" class="text-lg font-black text-red-600">-</span>
+                </div>
+                <div class="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 text-center">
+                    <span class="text-[10px] font-bold text-gray-400 block mb-1"><i class="fa-solid fa-shield-halved text-emerald-500 mr-1"></i>供需健康率</span>
+                    <span id="kpi-healthy-rate" class="text-lg font-black text-emerald-600">-</span>
+                </div>
+            </div>
+
+            <!-- 動態數據圖表分析區 -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex-1 flex flex-col min-h-[220px]">
+                <h3 class="text-xs font-bold text-gray-700 flex items-center mb-3">
+                    <i class="fa-solid fa-chart-bar mr-1.5 text-indigo-500"></i> 各機能區「無車可借」痛點分佈
+                </h3>
+                <div class="flex-1 relative w-full h-full">
+                    <canvas id="historicalChart" class="absolute inset-0 w-full h-full"></canvas>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 右側地理資訊系統地圖 -->
+        <section class="flex-1 relative bg-white rounded-2xl border border-gray-100">
+            <div id="map"></div>
+            
+            <!-- 首次載入覆蓋層 -->
+            <div id="loading-overlay">
+                <div class="spinner mb-4"></div>
+                <h3 class="text-lg font-bold text-gray-800">正在獲取全臺北市 1,300+ 站點...</h3>
+                <p class="text-sm text-gray-500 mt-2">並執行機器學習特徵自動標註工程</p>
+            </div>
+
+            <!-- 圖例面板 -->
+            <div class="absolute bottom-5 right-5 bg-white px-4 py-3 rounded-2xl shadow-xl z-[1000] border border-gray-100 max-w-xs">
+                <h4 class="text-xs font-bold text-gray-700 border-b pb-1.5 mb-2 flex items-center">
+                    <i class="fa-solid fa-map-signs text-blue-500 mr-1.5"></i> 地圖戰略圖例
+                </h4>
+                <div id="legend-content" class="space-y-2 text-xs text-gray-600 font-medium"></div>
+                <div class="border-t pt-1.5 mt-2 flex items-center text-[10px] text-gray-400 font-medium">
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-black bg-gray-200 mr-1.5"></div>
+                    <span>粗黑外框：目前車輛極低 (大痛點)</span>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Leaflet.js JavaScript -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // === 全域變數 ===
+        let map, markerLayer, chartInstance;
+        let baseStations = []; // 存放從 API 抓下來並處理過特徵的 1300+ 站點基底
+        
+        let currentDayType = 0; // 0: 平日, 1: 假日
+        let currentHour = 8;
+        let currentWeather = "無雨";
+        let currentColorMode = "area";
+
+        // 視覺對應色彩
+        const colorArea = { '商業通勤區': '#e74c3c', '一般住宅區': '#2ecc71', '觀光休閒區': '#f39c12' };
+        const colorSlope = { '平坦盆地': '#1abc9c', '微坡/起伏': '#3498db', '丘陵/陡坡': '#8e44ad' };
+
+        // === 系統初始化 ===
+        window.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            updateColorMode('area');
+            fetchBaseStations(); // 取代之前的寫死清單，改用即時抓取建構地圖基底
+        });
+
+        function initMap() {
+            map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([25.0450, 121.5450], 13);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap &copy; CartoDB'
+            }).addTo(map);
+            L.control.zoom({ position: 'topright' }).addTo(map);
+            markerLayer = L.layerGroup().addTo(map);
+        }
+
+        // === 【核心大升級】動態抓取全台北站點，並自動賦予特徵標籤 ===
+        async function fetchBaseStations() {
+            try {
+                const url = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json";
+                const response = await fetch(url);
+                const data = await response.json();
+
+                baseStations = data.map(item => {
+                    // 取得站點基本資料
+                    let tot = parseInt(item.total || item.quantity || item.tot || (parseInt(item.available_rent_bikes) + parseInt(item.available_return_bikes)));
+                    if(tot === 0) tot = 30; // 避免除以零的防呆
+
+                    const sna = item.sna.replace('YouBike2.0_', '');
+                    const sarea = item.sarea;
+
+                    // 🌟 特徵工程 1：文字探勘自動分類區域屬性
+                    let areaType = '一般住宅區';
+                    if (['夜市', '公園', '廣場', '動物園', '碼頭', '觀光', '大稻埕', '影城', '商圈', '博物館', '紀念堂'].some(kw => sna.includes(kw))) {
+                        areaType = '觀光休閒區';
+                    } else if (['捷運', '車站', '科學園區', '中心', '辦公', '大樓', '商場', '市場', '園區', '機廠', '轉運站', '醫院', '大學'].some(kw => sna.includes(kw))) {
+                        areaType = '商業通勤區';
+                    }
+
+                    // 🌟 特徵工程 2：行政區地理空間模擬分類坡度
+                    let slopeType = '平坦盆地';
+                    if (['北投區', '文山區', '南港區', '內湖區'].includes(sarea)) {
+                        slopeType = '丘陵/陡坡';
+                    } else if (['士林區', '信義區', '中山區'].includes(sarea)) {
+                        slopeType = '微坡/起伏';
+                    }
+
+                    return {
+                        sno: item.sno,
+                        sna: sna,
+                        sarea: sarea,
+                        lat: parseFloat(item.latitude),
+                        lng: parseFloat(item.longitude),
+                        tot: tot,
+                        areaType: areaType,
+                        slopeType: slopeType
+                    };
+                });
+
+                // 關閉載入畫面，啟用推演系統
+                document.getElementById('loading-overlay').style.display = 'none';
+                document.getElementById('system-status').innerText = `已載入 ${baseStations.length} 站`;
+                document.getElementById('system-status').classList.replace('text-yellow-400', 'text-emerald-400');
+                
+                triggerCalculations();
+
+            } catch (error) {
+                console.error("API 載入失敗", error);
+                document.getElementById('loading-overlay').innerHTML = `
+                    <i class="fa-solid fa-circle-xmark text-4xl text-red-500 mb-4"></i>
+                    <h3 class="text-lg font-bold text-gray-800">無法獲取站點資料</h3>
+                    <p class="text-sm text-gray-500 mt-2">請確認網路連線或 API 狀態，重新整理頁面。</p>
+                `;
+            }
+        }
+
+        // === 歷史大數據特徵模擬演算法 ===
+        // 對全台北 1,300 個站點套用供需潮汐公式
+        function simulateStationStatus(station, dayType, hour, weather) {
+            let baseRatio = 0.5; // 基礎可借車輛率 (滿載是 1.0)
+
+            // A. 時間與區域特徵交互作用
+            if (dayType === 0) { // 平日通勤型態
+                if (station.areaType === "商業通勤區") {
+                    if (hour >= 7 && hour <= 9) baseRatio = 0.85 + (Math.random() * 0.1); 
+                    else if (hour >= 17 && hour <= 19) baseRatio = 0.05 + (Math.random() * 0.05); // 下班大缺車
+                    else if (hour > 9 && hour < 17) baseRatio = 0.65;
+                } else if (station.areaType === "一般住宅區") {
+                    if (hour >= 7 && hour <= 9) baseRatio = 0.05 + (Math.random() * 0.05); // 上班被借光
+                    else if (hour >= 17 && hour <= 19) baseRatio = 0.80; 
+                    else baseRatio = 0.40;
+                } else if (station.areaType === "觀光休閒區") {
+                    baseRatio = 0.45;
+                }
+            } else { // 假日觀光型態
+                if (station.areaType === "觀光休閒區") {
+                    if (hour >= 13 && hour <= 20) baseRatio = 0.08 + (Math.random() * 0.05); // 下午觀光客借光
+                    else baseRatio = 0.55;
+                } else if (station.areaType === "商業通勤區") {
+                    baseRatio = 0.60;
+                } else if (station.areaType === "一般住宅區") {
+                    baseRatio = 0.45;
+                }
+            }
+
+            // B. 地形阻力單向流失效應
+            if (station.slopeType === "丘陵/陡坡") baseRatio -= 0.15;
+            else if (station.slopeType === "微坡/起伏") baseRatio -= 0.05;
+
+            // C. 天候降雨衝擊效應
+            if (weather === "微雨") baseRatio += 0.10;
+            else if (weather === "大雨") baseRatio += 0.25; // 大雨沒人借，留車率暴增
+
+            // 加入系統隨機性擾動 (增加擬真感)
+            baseRatio += (Math.random() * 0.1 - 0.05);
+
+            // 安全邊界限幅
+            baseRatio = Math.max(0.01, Math.min(0.99, baseRatio));
+
+            // 計算實體車數
+            const sbi = Math.round(station.tot * baseRatio);
+            const isWarning = (sbi === 0) || (sbi / station.tot <= 0.1);
+
+            return {
+                ...station,
+                sbi: sbi,
+                isWarning: isWarning
+            };
+        }
+
+        // === UI 互動控制處理 ===
+        function setDayType(type) {
+            currentDayType = type;
+            const btnWeekday = document.getElementById('btn-weekday');
+            const btnWeekend = document.getElementById('btn-weekend');
+            if (type === 0) {
+                btnWeekday.className = "py-2 rounded-xl text-xs font-bold transition border border-blue-500 bg-blue-50 text-blue-700";
+                btnWeekend.className = "py-2 rounded-xl text-xs font-bold transition border border-gray-200 text-gray-600 hover:bg-gray-50";
+            } else {
+                btnWeekend.className = "py-2 rounded-xl text-xs font-bold transition border border-blue-500 bg-blue-50 text-blue-700";
+                btnWeekday.className = "py-2 rounded-xl text-xs font-bold transition border border-gray-200 text-gray-600 hover:bg-gray-50";
+            }
+            triggerCalculations();
+        }
+
+        function updateHour(val) {
+            currentHour = parseInt(val);
+            document.getElementById('hour-display').innerText = `${currentHour.toString().padStart(2, '0')}:00`;
+            triggerCalculations();
+        }
+
+        function updateWeather(val) {
+            currentWeather = val;
+            triggerCalculations();
+        }
+
+        function updateColorMode(val) {
+            currentColorMode = val;
+            renderLegend();
+            triggerCalculations();
+        }
+
+        // === 核心資料驅動與過濾流程 (1300+ 站高速渲染) ===
+        function triggerCalculations() {
+            if (baseStations.length === 0) return;
+
+            // 1. 高速計算 1300 站的模擬狀態
+            const simulatedData = baseStations.map(s => simulateStationStatus(s, currentDayType, currentHour, currentWeather));
+            
+            // 2. 進行空間條件篩選
+            const fa = document.getElementById('filter-area').value;
+            const fs = document.getElementById('filter-slope').value;
+            const fw = document.getElementById('filter-warning').checked;
+
+            const filteredData = simulatedData.filter(s => {
+                return (fa === 'all' || s.areaType === fa) &&
+                       (fs === 'all' || s.slopeType === fs) &&
+                       (!fw || s.isWarning);
+            });
+
+            // 3. 更新介面
+            updateKPI(filteredData);
+            renderMap(filteredData);
+            updateChart(filteredData);
+        }
+
+        function updateKPI(filteredData) {
+            document.getElementById('kpi-total-stations').innerText = filteredData.length;
+            const warningCount = filteredData.filter(s => s.isWarning).length;
+            const healthyRate = filteredData.length ? ((filteredData.length - warningCount) / filteredData.length * 100).toFixed(1) + '%' : '100%';
+
+            document.getElementById('kpi-warning-stations').innerText = warningCount;
+            document.getElementById('kpi-healthy-rate').innerText = healthyRate;
+        }
+
+        function renderMap(dataList) {
+            markerLayer.clearLayers();
+            
+            // 為了提升 Leaflet 在 1300 點上的渲染效能，降低預設半徑並關閉不必要的陰影
+            dataList.forEach(s => {
+                const color = currentColorMode === 'area' ? colorArea[s.areaType] : colorSlope[s.slopeType];
+                const r = s.isWarning ? 6 : 3;
+                const w = s.isWarning ? 2 : 0.5;
+                const strokeColor = s.isWarning ? '#000000' : '#ffffff';
+
+                const popupHtml = `
+                    <div style="font-size:12px; line-height:1.6; width:180px;">
+                        <b style="font-size:13px; color:#1e293b; display:block; margin-bottom:4px; border-bottom:1px solid #e2e8f0; padding-bottom:4px;">${s.sna}</b>
+                        <div>🏢 機能區：<b>${s.areaType}</b></div>
+                        <div>⛰️ 坡度：<b>${s.slopeType}</b></div>
+                        <div style="background:#f1f5f9; padding:4px; text-align:center; border-radius:4px; margin-top:4px;">
+                            模擬車輛：<b style="color:#2563eb;">${s.sbi}</b> / ${s.tot}
+                        </div>
+                    </div>
+                `;
+
+                L.circleMarker([s.lat, s.lng], {
+                    radius: r,
+                    color: strokeColor,
+                    weight: w,
+                    fillColor: color,
+                    fillOpacity: s.isWarning ? 1 : 0.7
+                }).bindPopup(popupHtml).addTo(markerLayer);
+            });
+        }
+
+        function renderLegend() {
+            const container = document.getElementById('legend-content');
+            container.innerHTML = '';
+            const activeConfig = currentColorMode === 'area' ? colorArea : colorSlope;
+            Object.entries(activeConfig).forEach(([k, v]) => {
+                container.innerHTML += `
+                    <div class="flex items-center space-x-2">
+                        <div class="w-3.5 h-3.5 rounded-full shadow-sm" style="background:${v}"></div>
+                        <span>${k}</span>
+                    </div>
+                `;
+            });
+        }
+
+        function updateChart(dataList) {
+            const ctx = document.getElementById('historicalChart').getContext('2d');
+            const areas = ['商業通勤區', '一般住宅區', '觀光休閒區'];
+            
+            // 統計該條件下的總站數與缺車站數
+            const tot = areas.map(a => dataList.filter(s => s.areaType === a).length);
+            const warn = areas.map(a => dataList.filter(s => s.areaType === a && s.isWarning).length);
+
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: areas,
+                    datasets: [
+                        { label: '無車痛點', data: warn, backgroundColor: '#ef4444', borderRadius: 4 },
+                        { label: '健康營運', data: tot.map((t, i) => t - warn[i]), backgroundColor: '#cbd5e1', borderRadius: 4 }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: { stacked: true, grid: { borderDash: [3, 3] }, title: { display: true, text: '站點數量' } }
+                    }
+                }
+            });
+        }
+
+        function filterData() {
+            triggerCalculations();
+        }
+    </script>
+</body>
+</html>
